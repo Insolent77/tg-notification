@@ -1,0 +1,41 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {weekendWindow} from '../src/dates.js';
+import {openStore} from '../src/store.js';
+import {createBot} from '../src/bot.js';
+
+test('weekend reminders and automatic briefs follow the owner’s local calendar',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-11-27T08:00Z')});
+  const zone='Europe/Moscow';
+  const store=openStore(':memory:',123,zone);
+  t.after(()=>store.close());
+  const friday=store.create({title:'Пятница',dueAt:'2026-11-27T11:00Z'});
+  const undated=store.create({title:'Когда-нибудь'});
+  assert.equal(store.started(undated.id).next_notify_at,null);
+  const progress=store.progress(undated.id);
+  assert.equal(progress.next_notify_at,null);
+  const messages=[];
+  const {sendDaily}=createBot({owner:123,timeZone:zone,botToken:'1:test'},store,{client:{fetch:async(_url,init)=>{
+    messages.push(JSON.parse(init.body).text);return Response.json({ok:true,result:true});
+  }}});
+  t.mock.timers.setTime(Date.parse('2026-11-28T07:00Z'));
+  const saturday=weekendWindow('2026-11-28',zone);
+  assert.equal(saturday.start,'2026-11-27T21:00:00.000Z');
+  assert.deepEqual(store.due(false,saturday),[]);
+  for(const kind of ['morning','evening'])await sendDaily(kind,new Date(),saturday);
+  assert.equal(messages.length,0);
+  const finish='2026-11-28T11:15:00.000Z';
+  const planned=store.planFinish(undated.id,finish,progress.revision);
+  assert.equal(planned.followup,'finish');
+  assert.equal(store.progress(undated.id).next_notify_at,finish);
+  assert.equal(store.planFinish(undated.id,finish,progress.revision),null);
+  t.mock.timers.setTime(Date.parse(finish));
+  assert.deepEqual(store.due(false,saturday).map(t=>t.id),[undated.id]);
+  await sendDaily('morning',new Date(),saturday);
+  assert.match(messages[0],/Когда-нибудь/);
+  assert.doesNotMatch(messages[0],/Пятница/);
+  t.mock.timers.setTime(Date.parse('2026-11-28T21:01Z'));
+  assert.deepEqual(store.due(false,weekendWindow('2026-11-29',zone)),[]);
+  assert.equal(weekendWindow('2026-11-30',zone),null);
+  assert.ok(store.due().some(t=>t.id===friday.id));
+});

@@ -28,6 +28,11 @@ export function localToIso(dateText, timeText, timeZone) {
   if (p.year!==year||p.month!==month||p.day!==day||p.hour!==hour||p.minute!==minute) throw new Error('Такого местного времени нет в выбранном часовом поясе');
   return candidate.toISOString();
 }
+export function weekendWindow(day,timeZone) {
+  const weekday=new Date(day+'T12:00:00Z').getUTCDay();
+  if(weekday!==0 && weekday!==6)return null;
+  return {start:localToIso(day,'00:00',timeZone),end:localToIso(shiftLocalDate(day,1),'00:00',timeZone)};
+}
 export function shiftLocalDate(dateText, delta) {
   const [y,m,d] = dateText.split('-').map(Number);
   return new Date(Date.UTC(y,m-1,d+delta)).toISOString().slice(0,10);

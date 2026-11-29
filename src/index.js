@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 import {readFileSync,writeFileSync,renameSync} from 'node:fs';
 import { Bot } from 'grammy';
-import {localDate,localTime} from './dates.js';
+import {localDate,localTime,weekendWindow} from './dates.js';
 import { readConfig } from './config.js';
 import { openStore } from './store.js';
 import { createBot } from './bot.js';
@@ -50,13 +50,14 @@ async function notifyMember({owner,store,bot,sendDaily,sendReminder}) {
     const now=new Date();
     const hour=Number(localTime(now,config.timeZone).split(':')[0]);
     const day=localDate(now,config.timeZone);
+    const window=weekendWindow(day,config.timeZone);
     for (const [kind,target] of [['morning',config.morningHour],['evening',config.eveningHour]]) {
       if(hour===target && store.dailyClaim(day,kind)){
-        try{await sendDaily(kind);}catch(err){store.dailyUnclaim(day,kind);console.error('Daily digest failed:',err.message);}
+        try{await sendDaily(kind,now,window);}catch(err){store.dailyUnclaim(day,kind);console.error('Daily digest failed:',err.message);}
       }
     }
     const quiet=isQuiet(hour);
-    const due=store.due(quiet);
+    const due=store.due(quiet,window);
     const overnight=due.filter(task=>task.reminder_count>0 && isQuiet(Number(localTime(new Date(task.next_notify_at),config.timeZone).slice(0,2))));
     if(!quiet && overnight.length>1){
       const claims=overnight.map(task=>({task,next:new Date(Date.now()+repeatMs(task)).toISOString()}))

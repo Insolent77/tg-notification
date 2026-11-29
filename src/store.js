@@ -76,7 +76,7 @@ export function openStore(path, ownerId, timeZone = 'Europe/Moscow') {
   const insert = db.prepare("INSERT INTO tasks (owner_id,title,category,due_at,next_notify_at,status,created_at,priority) VALUES (?, ?, ?, ?, ?, 'active', ?, ?)");
   const updateDone = db.prepare("UPDATE tasks SET status='done', next_notify_at=NULL, completed_at=? WHERE id=? AND owner_id=? AND status='active'");
   const updateSchedule = db.prepare("UPDATE tasks SET revision=revision+1,followup='due',due_at=?, next_notify_at=?,reminder_count=0 WHERE id=? AND owner_id=? AND status='active'");
-  const selectDue = db.prepare("SELECT * FROM tasks WHERE owner_id=? AND status='active' AND next_notify_at IS NOT NULL AND next_notify_at<=? AND (?=0 OR (reminder_count=0 AND followup='due')) ORDER BY next_notify_at LIMIT 25");
+  const selectDue = db.prepare("SELECT * FROM tasks WHERE owner_id=? AND status='active' AND due_at IS NOT NULL AND (? IS NULL OR (due_at>=? AND due_at<?)) AND next_notify_at IS NOT NULL AND next_notify_at<=? AND (?=0 OR (reminder_count=0 AND followup='due')) ORDER BY next_notify_at LIMIT 25");
   const claim = db.prepare("UPDATE tasks SET next_notify_at=? WHERE id=? AND owner_id=? AND status='active' AND next_notify_at=?");
   function nextWeek(iso) {
     const date = new Date(iso);
@@ -212,15 +212,21 @@ export function openStore(path, ownerId, timeZone = 'Europe/Moscow') {
       if(result.changes)event(Number(id),'priority',priority);
       return result.changes?store.get(id):null;
     },
+    planFinish(id, dueAt, revision) {
+      if(typeof dueAt!=='string' || !/(Z|[+-]\d\d:\d\d)$/.test(dueAt) || !(Date.parse(dueAt)>Date.now()))throw new Error('Время завершения должно быть в будущем');
+      const iso=new Date(dueAt).toISOString();
+      const result=db.prepare("UPDATE tasks SET due_at=?,next_notify_at=?,followup='finish',reminder_count=0,revision=revision+1 WHERE owner_id=? AND id=? AND revision=? AND status='active' AND followup IN ('started','progress','finish')").run(iso,iso,ownerId,id,revision);
+      return result.changes?store.get(id):null;
+    },
     started(id) {
       const next=new Date(Date.now()+20*60000).toISOString();
-      const result=db.prepare("UPDATE tasks SET revision=revision+1,followup='started',started_at=?,next_notify_at=?,reminder_count=0 WHERE id=? AND owner_id=? AND status='active'").run(now(),next,Number(id),ownerId);
+      const result=db.prepare("UPDATE tasks SET revision=revision+1,followup=CASE WHEN followup='finish' THEN followup ELSE 'started' END,started_at=?,next_notify_at=CASE WHEN followup='finish' THEN next_notify_at WHEN due_at IS NOT NULL THEN ? END,reminder_count=0 WHERE id=? AND owner_id=? AND status='active'").run(now(),next,Number(id),ownerId);
       if(result.changes)event(Number(id),'started');
       return result.changes?store.get(id):null;
     },
     progress(id) {
       const next=new Date(Date.now()+30*60000).toISOString();
-      const result=db.prepare("UPDATE tasks SET revision=revision+1,followup='progress',progress_count=progress_count+1,next_notify_at=?,reminder_count=0 WHERE id=? AND owner_id=? AND status='active'").run(next,Number(id),ownerId);
+      const result=db.prepare("UPDATE tasks SET revision=revision+1,followup=CASE WHEN followup='finish' THEN followup ELSE 'progress' END,progress_count=progress_count+1,next_notify_at=CASE WHEN followup='finish' THEN next_notify_at WHEN due_at IS NOT NULL THEN ? END,reminder_count=0 WHERE id=? AND owner_id=? AND status='active'").run(next,Number(id),ownerId);
       if(result.changes)event(Number(id),'progress');
       return result.changes?store.get(id):null;
     },
@@ -247,7 +253,7 @@ export function openStore(path, ownerId, timeZone = 'Europe/Moscow') {
     markNotified(id,expected) {
       db.prepare("UPDATE tasks SET reminder_count=reminder_count+1 WHERE id=? AND owner_id=? AND status='active' AND next_notify_at=?").run(Number(id),ownerId,expected);
     },
-    due(quiet=false) { return selectDue.all(ownerId, now(),Number(quiet)); },
+    due(quiet=false,window=null) { return selectDue.all(ownerId,window?.start??null,window?.start??null,window?.end??null,now(),Number(quiet)); },
     claim(id, currentNext, nextTime) { return claim.run(nextTime, Number(id), ownerId, currentNext).changes > 0; },
     restoreClaim(id, expectedNext, previousNext) {
       db.prepare("UPDATE tasks SET next_notify_at=? WHERE id=? AND owner_id=? AND status='active' AND next_notify_at=?").run(previousNext, Number(id), ownerId, expectedNext);

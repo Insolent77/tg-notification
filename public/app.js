@@ -85,10 +85,15 @@ async function complete(id){
   catch(e){showError(e.message);}
 }
 const moveDialog=$('move-dialog');
-function openMove(id){
+function openMove(id,planning=false){
   const task=state.tasks.find(t=>t.id===id);
   if(!task)return;
   state.movingId=id;
+  state.finishRevision=planning?task.revision:null;
+  $('move-heading').textContent=planning?'Когда планируешь закончить?':'Перенести задачу';
+  $('move-form').querySelector('.submit').textContent=planning?'Сохранить план':'Перенести';
+  $('finish-today').hidden=!planning;
+  for(const el of moveDialog.querySelectorAll('label[for="move-reason"],#move-reason,.move-presets'))el.style.display=planning?'none':'';
   $('move-reason').value='unspecified';
   $('move-task-title').textContent=task.title;
   $('move-error').hidden=true;
@@ -96,9 +101,16 @@ function openMove(id){
   moveWhen.reset(dateKey(date),localTime(date,state.zone),dateKey(new Date()));
   moveDialog.showModal();
 }
+$('finish-today').onclick=()=>{
+  const now=new Date();
+  moveWhen.reset(dateKey(now),localTime(new Date(now.getTime()+30*60000),state.zone),dateKey(now));
+  $('move-when').querySelector('[data-open=time]').click();
+};
 async function reschedule(due_at){
   try {
-    await request('/api/tasks/'+state.movingId+'/reschedule',{method:'POST',body:JSON.stringify({due_at,reason:$('move-reason').value})});
+    const planning=state.finishRevision!=null;
+    const data=planning?{due_at,revision:state.finishRevision}:{due_at,reason:$('move-reason').value};
+    await request('/api/tasks/'+state.movingId+(planning?'/finish-plan':'/reschedule'),{method:'POST',body:JSON.stringify(data)});
     moveDialog.close();await refresh();
   }catch(e){showError(e.message,'move-error');}
 }
@@ -171,7 +183,15 @@ function render() {
       const begin=make('button','action-button','▶ Начинаю');
       begin.onclick=()=>doAction(task.id,'start');
       const progress=make('button','action-button','↗ Прогресс');
-      progress.onclick=()=>doAction(task.id,'progress');
+      progress.onclick=async()=>{
+        progress.disabled=true;
+        try{
+          const result=await request('/api/tasks/'+task.id+'/progress',{method:'POST'});
+          Object.assign(task,result.task);
+          render();
+          openMove(task.id,true);
+        }catch(e){progress.disabled=false;showError(e.message);}
+      };
       const delay=make('button','action-button','↷ Перенести');
       delay.onclick=()=>openMove(task.id);
       const picker=priorityPicker('priority-'+task.id,task.priority);
@@ -188,7 +208,13 @@ function render() {
           showError(e.message);
         }finally{picker.disabled=false;}
       };
-      controls.append(begin,progress,delay,picker);
+      controls.append(begin,progress);
+      if(['started','progress','finish'].includes(task.followup)){
+        const finish=make('button','action-button','План завершения');
+        finish.onclick=()=>openMove(task.id,true);
+        controls.append(finish);
+      }
+      controls.append(delay,picker);
       const details=make('details');
       details.append(make('summary','','Действия'),controls);
       content.append(details);

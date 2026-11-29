@@ -69,6 +69,7 @@ export function createServer(config,store,savePicker, members=new Map([[config.o
     res.json({task});
   });
   app.post('/api/tasks/:id/priority',tgAuth,updateTask((store,id,data)=>store.setPriority(id,data.priority)));
+  app.post('/api/tasks/:id/finish-plan',tgAuth,updateTask((store,id,data)=>store.planFinish(id,data.due_at,data.revision)));
   app.post('/api/tasks/:id/progress',tgAuth,updateTask((store,id)=>store.progress(id)));
   app.post('/api/tasks/:id/start',tgAuth,updateTask((store,id)=>store.started(id)));
   app.post('/api/tasks/:id/reschedule',tgAuth,updateTask((store,id,data)=>store.reschedule(id,data.due_at,data.reason||'busy')));

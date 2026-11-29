@@ -11,7 +11,7 @@ const safeText = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;'
 export function createBot(config, store, options) {
   const bot = new Bot(config.botToken,options);
   const flows = new Map();
-  const mutable=/^(?:start|progress|cant|done|confirmdone|reason|move|unschedule|snooze|delay|delete|confirmdelete|edit|editname|edittime):(\d+)(?::|$)/;
+  const mutable=/^(?:finish|start|progress|cant|done|confirmdone|reason|move|unschedule|snooze|delay|delete|confirmdelete|edit|editname|edittime):(\d+)(?::|$)/;
   bot.api.config.use((prev,method,payload,signal)=>{
     for(const row of payload.reply_markup?.inline_keyboard || []) for(const button of row){
       const match=mutable.exec(button.callback_data||'');
@@ -134,6 +134,7 @@ export function createBot(config, store, options) {
   const actions = task => new InlineKeyboard()
     .text('▶️ Начинаю','start:'+task.id).text('🙅 Пока не могу','cant:'+task.id).row()
     .text('📈 Есть прогресс','progress:'+task.id).text('✅ Сделано','done:'+task.id);
+  const finishActions=task=>actions(task).row().text('Сегодня','finish:'+task.id+':today').text('Дата и время','finish:'+task.id+':custom');
   const priorityButtons = () => new InlineKeyboard().text('🔴 Важно','priority:high').text('🟡 Обычно','priority:medium').row().text('⚪ Не срочно','priority:low');
   const postButtons = id => new InlineKeyboard()
     .text('10 мин','move:'+id+':10').text('30 мин','move:'+id+':30').text('1 час','move:'+id+':60').row()
@@ -361,6 +362,11 @@ export function createBot(config, store, options) {
         flows.delete(ctx.from.id);
         return;
       }
+      if(state.pickerMode==='finish'){
+        const task=store.planFinish(state.taskId,dueAt,state.revision);
+        flows.delete(ctx.from.id);
+        return updatePrompt(ctx,task?'План завершения: «'+task.title+'» — '+whenLabel(task)+'.':'Задача уже изменилась.');
+      }
       const task=state.pickerMode==='edit'
         ? store.edit(state.taskId,{revision:state.revision,dueAt})
         : store.reschedule(state.taskId,dueAt,state.reason||'busy');
@@ -419,12 +425,23 @@ export function createBot(config, store, options) {
   bot.callbackQuery(/^start:(\d+)$/,async ctx=>{
     const task=store.started(Number(ctx.match[1]));
     await ctx.answerCallbackQuery({text:task?'Отлично, начнём':'Задача уже завершена'});
-    if(task)await updatePrompt(ctx,'Начни с одного конкретного шага по «'+task.title+'». Я спрошу, как дела, через 20 минут.',{reply_markup:actions(task)});
+    if(task)await updatePrompt(ctx,'Начни с одного конкретного шага по «'+task.title+'». Когда планируешь закончить?',{reply_markup:finishActions(task)});
+  });
+  bot.callbackQuery(/^finish:(\d+):(today|custom)$/,async ctx=>{
+    const task=store.get(ctx.match[1]);
+    const state={taskId:task.id,revision:task.revision,messageId:ctx.callbackQuery.message.message_id};
+    flows.set(ctx.from.id,state);
+    await ctx.answerCallbackQuery();
+    if(ctx.match[2]==='today'){
+      Object.assign(state,{pickerMode:'finish',step:'picker-hour',date:today()});
+      return updatePrompt(ctx,'Во сколько сегодня планируешь закончить? Напиши время, например 18:30.');
+    }
+    return beginPicker(ctx,state,'finish');
   });
   bot.callbackQuery(/^progress:(\d+)$/,async ctx=>{
     const task=store.progress(Number(ctx.match[1]));
     await ctx.answerCallbackQuery({text:task?'Прогресс записан':'Задача уже завершена'});
-    if(task)await updatePrompt(ctx,'Здорово, по «'+task.title+'» есть движение. До завершения ещё не дошли — вернусь через полчаса.',{reply_markup:actions(task)});
+    if(task)await updatePrompt(ctx,'Прогресс записан. Когда планируешь закончить «'+task.title+'»?',{reply_markup:finishActions(task)});
   });
   bot.callbackQuery(/^cant:(\d+)$/,async ctx=>{
     const task=store.get(Number(ctx.match[1]));
@@ -507,20 +524,23 @@ export function createBot(config, store, options) {
     const hint=behavioralHint(task,store.recentEvents(40));
     const count=task.reminder_count||0;
     const intro=count===0?'🔔 <b>Вернёмся к делу?</b>':count===1?'🔔 <b>Есть минутка на это дело?</b>':count<4?'🔔 <b>Задача всё ещё ждёт</b>':'🔔 <b>Похоже, сейчас не до этой задачи</b>';
-    const session = !count && {started:'Как продвигается работа?',progress:'Удалось закончить или нужно ещё время?'}[task.followup];
+    const session = !count && {finish:'Ты планировал закончить к этому времени. Удалось?',started:'Как продвигается работа?',progress:'Удалось закончить или нужно ещё время?'}[task.followup];
     const suggestion=session || (count>=3?'Если время неподходящее, нажми «Пока не могу» — выберем другое.':'Можешь начать сейчас или выбрать другое время.');
     await bot.api.sendMessage(config.owner,(session?'Проверим, как дела':intro)+'\n\n<b>'+safeText(task.title)+'</b>\n'+priorityLabel(task.priority)+' · '+safeText(task.category)+'\n\n'+suggestion+(hint?'\n\n'+safeText(hint):''),{parse_mode:'HTML',reply_markup:actions(task)});
   }
-  async function sendDaily(kind){
-    const text=kind==='morning'?morningBrief(store.list(),config.timeZone):eveningBrief(store.list(),config.timeZone,new Date(),store.eventsSince(new Date(Date.now()-48*3600000).toISOString()),{skipEmpty:true});
+  async function sendDaily(kind,now=new Date(),window=null){
+    const tasks=store.list().filter(t=>!window || (t.due_at && t.due_at>=window.start && t.due_at<window.end));
+    if(window && !tasks.some(t=>kind==='evening' || t.status==='active'))return;
+    const ids=new Set(tasks.map(t=>t.id));
+    const text=kind==='morning'?morningBrief(tasks,config.timeZone,now):eveningBrief(tasks,config.timeZone,now,store.eventsSince(new Date(now.getTime()-48*3600000).toISOString()).filter(e=>ids.has(e.task_id)),{skipEmpty:true});
     if(text===null)return;
     const keyboard=new InlineKeyboard();
     if(kind==='morning'){
       const day=today();
-      const first=rankTasks(store.list().filter(t=>t.due_at&&localDate(new Date(t.due_at),config.timeZone)<=day))[0];
+      const first=rankTasks(tasks.filter(t=>t.due_at&&localDate(new Date(t.due_at),config.timeZone)<=day))[0];
       if(first)keyboard.text('▶️ Начну с главного','start:'+first.id).row();
     }else{
-      const outstanding=store.list().some(t=>t.status==='active'&&t.due_at&&localDate(new Date(t.due_at),config.timeZone)<=today());
+      const outstanding=tasks.some(t=>t.status==='active'&&t.due_at&&localDate(new Date(t.due_at),config.timeZone)<=today());
       if(outstanding)keyboard.text('📅 Перенести оставшееся','evening:open').row();
     }
     keyboard.text('📋 Мои задачи','list:open');
