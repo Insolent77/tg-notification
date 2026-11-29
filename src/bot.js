@@ -512,7 +512,8 @@ export function createBot(config, store, options) {
     await bot.api.sendMessage(config.owner,(session?'Проверим, как дела':intro)+'\n\n<b>'+safeText(task.title)+'</b>\n'+priorityLabel(task.priority)+' · '+safeText(task.category)+'\n\n'+suggestion+(hint?'\n\n'+safeText(hint):''),{parse_mode:'HTML',reply_markup:actions(task)});
   }
   async function sendDaily(kind){
-    const text=kind==='morning'?morningBrief(store.list(),config.timeZone):eveningBrief(store.list(),config.timeZone,new Date(),store.eventsSince(new Date(Date.now()-48*3600000).toISOString()));
+    const text=kind==='morning'?morningBrief(store.list(),config.timeZone):eveningBrief(store.list(),config.timeZone,new Date(),store.eventsSince(new Date(Date.now()-48*3600000).toISOString()),{skipEmpty:true});
+    if(text===null)return;
     const keyboard=new InlineKeyboard();
     if(kind==='morning'){
       const day=today();

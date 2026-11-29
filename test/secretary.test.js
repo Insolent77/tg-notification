@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {createBot} from '../src/bot.js';
 import {openStore} from '../src/store.js';
 import {rankTasks,morningBrief,eveningBrief,behavioralHint} from '../src/secretary.js';
 
@@ -44,4 +45,24 @@ test('daily messages do not invent tasks',()=>{
 test('ranked tasks always prioritize high over low without due dates',()=>{
   const ts=[{id:1,status:'active',priority:'low',due_at:null},{id:2,status:'active',priority:'high',due_at:null}];
   assert.deepEqual(rankTasks(ts).map(t=>t.id),[2,1]);
+});
+
+test('scheduled evening message is sent only for completed or outstanding tasks',async()=>{
+  let tasks=[];
+  const store={list:()=>tasks,eventsSince:()=>[]};
+  const messages=[];
+  const {sendDaily}=createBot({botToken:'1:test',owner:1,timeZone:'Europe/Moscow'},store,{client:{
+    fetch:async(url,init)=>{messages.push(JSON.parse(init.body).text);return Response.json({ok:true,result:true});}
+  }});
+  await sendDaily('evening');
+  tasks=[{status:'active',due_at:'2100-01-01T00:00:00Z'},{status:'active',due_at:null}];
+  await sendDaily('evening');
+  assert.equal(messages.length,0);
+  tasks=[{status:'done',completed_at:new Date().toISOString()}];
+  await sendDaily('evening');
+  tasks=[{id:1,title:'Задача',status:'active',due_at:'2020-01-01T00:00:00Z'}];
+  await sendDaily('evening');
+  assert.equal(messages.length,2);
+  assert.match(messages[0],/выполнено 1, осталось 0/);
+  assert.match(messages[1],/выполнено 0, осталось 1/);
 });

@@ -20,10 +20,11 @@ export function morningBrief(tasks,timeZone,now=new Date()){
   const top=ranked.slice(0,3);
   return 'Доброе утро! Сегодня '+ranked.length+' '+(ranked.length===1?'дело':'дел')+' в плане.\n\nЯ бы сосредоточился на этих:\n'+top.map((t,i)=>(i+1)+'. '+t.title+' ('+priorityLabel(t.priority)+')').join('\n')+'\n\nНе обязательно хвататься за всё сразу. Начнём с первого?';
 }
-export function eveningBrief(tasks,timeZone,now=new Date(),events=[]){
+export function eveningBrief(tasks,timeZone,now=new Date(),events=[],{skipEmpty=false}={}){
   const day=localDate(now,timeZone);
   const done=tasks.filter(t=>t.completed_at&&localDate(new Date(t.completed_at),timeZone)===day);
   const unfinished=tasks.filter(t=>t.status==='active'&&t.due_at&&localDate(new Date(t.due_at),timeZone)<=day);
+  if(skipEmpty && !done.length && !unfinished.length)return null;
   const dayEvents=events.filter(e=>localDate(new Date(e.created_at),timeZone)===day);
   const progressed=new Set(dayEvents.filter(e=>e.action==='progress').map(e=>e.task_id));
   const moved=new Set(dayEvents.filter(e=>e.action==='reschedule').map(e=>e.task_id));
