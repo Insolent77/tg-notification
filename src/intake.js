@@ -15,6 +15,22 @@ export function parseRequest(text, zone, now = new Date()) {
   return {title, dueAt: localToIso(date, time.padStart(5,'0'), zone)};
 }
 
+export function parseVoiceTask(transcript,zone,now=new Date()) {
+  const text=transcript.trim().replace(/[.!]+$/u,'').replace(/,\s*(?=(?:сегодня|завтра)\s)/giu,' ');
+  if (text.endsWith('?')) return null;
+  const body=text.replace(/^(?:напомни(?: мне)?|(?:поставь|добавь|создай)(?: мне)? задач(?:у|ку))[\s,:]+/iu,'');
+  const date='(сегодня|завтра|\\d{4}-\\d{2}-\\d{2})';
+  const time='(?:в\\s+)?(\\d{1,2})(?:[:.](\\d{2}))?';
+  const first=body.match(new RegExp('^'+date+'\\s+'+time+'[,\\s]+(.+)$','iu'));
+  const last=body.match(new RegExp('^(.+?)\\s+'+date+'\\s+'+time+'$','iu'));
+  if(first || last){
+    const [title,day,hour,minute]=first?[first[4],first[1],first[2],first[3]]:last.slice(1);
+    return parseRequest('Напомни '+title+' '+day+' в '+hour+':'+(minute||'00'),zone,now);
+  }
+  if(/\sбез напоминания$/iu.test(body))return parseRequest('Напомни '+body,zone,now);
+  return parseRequest(text,zone,now);
+}
+
 export class VoiceError extends Error {}
 
 export async function transcribe(ctx, config) {

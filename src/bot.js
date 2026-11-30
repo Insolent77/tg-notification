@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto';
-import {parseRequest, transcribe, VoiceError} from './intake.js';
+import {parseRequest, parseVoiceTask, transcribe, VoiceError} from './intake.js';
 import {assistantReply} from './assistant.js';
 import { Bot, InlineKeyboard, Keyboard } from 'grammy';
 import { localDate, localTime, localToIso, shiftLocalDate } from './dates.js';
@@ -166,8 +166,9 @@ export function createBot(config, store, options) {
           catch (error) { return ctx.reply(error instanceof VoiceError ? error.message : 'Не удалось обработать запись. Попробуй ещё раз.'); }
         }
         let input;
-        try { input = parseRequest(message.trim(),config.timeZone); }
-        catch (error) { return ctx.reply(error.message); }
+        const heard=ctx.message.voice?'Распознано: «'+message.slice(0,500)+'».\n':'';
+        try { input = (ctx.message.voice?parseVoiceTask:parseRequest)(message.trim(),config.timeZone); }
+        catch (error) { return ctx.reply(heard+error.message); }
         if (input) {
           let task;
           try { task = store.createFromMessage(ctx.chat.id,ctx.message.message_id,input); }
@@ -175,10 +176,11 @@ export function createBot(config, store, options) {
           if (!task) return ctx.reply('Эта задача уже была удалена.');
           return ctx.reply('Записано: «'+task.title+'», '+whenLabel(task)+' ('+config.timeZone+').');
         }
+        if(ctx.message.voice && !message.trim().endsWith('?'))return ctx.reply(heard+'Чтобы сохранить задачу, скажи, например, «Купить молоко завтра в 18:00» или «Купить молоко без напоминания».');
         if (guest || ctx.message.voice) {
           if (!message.startsWith('/') && config.openaiApiKey) {
             try { return ctx.reply(await assistantReply(config,store,message,ctx.from.id)); }
-            catch { return ctx.reply('Сейчас не получается ответить. Попробуй позже.'); }
+            catch { return ctx.reply(heard+'Свободный диалог сейчас недоступен. Чтобы создать задачу, укажи дело и время.'); }
           }
           return ctx.reply('Напиши «Поставь задачу купить масло завтра в 18:00». Для свободных вопросов нужен подключённый ИИ.');
         }
