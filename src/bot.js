@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto';
-import {parseRequest, parseVoiceTask, transcribe, VoiceError} from './intake.js';
+import {interpretVoiceTask} from './voice-task.js';
+import {parseRequest, transcribe, VoiceError} from './intake.js';
 import {assistantReply} from './assistant.js';
 import { Bot, InlineKeyboard, Keyboard } from 'grammy';
 import { localDate, localTime, localToIso, shiftLocalDate } from './dates.js';
@@ -167,7 +168,7 @@ export function createBot(config, store, options) {
         }
         let input;
         const heard=ctx.message.voice?'Распознано: «'+message.slice(0,500)+'».\n':'';
-        try { input = (ctx.message.voice?parseVoiceTask:parseRequest)(message.trim(),config.timeZone); }
+        try { input = ctx.message.voice ? await interpretVoiceTask(message.trim(),config) : parseRequest(message.trim(),config.timeZone); }
         catch (error) { return ctx.reply(heard+error.message); }
         if (input) {
           let task;
