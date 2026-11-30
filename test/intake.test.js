@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {parseRequest} from '../src/intake.js';
+import {parseRequest,parseVoiceTask} from '../src/intake.js';
 import {openStore} from '../src/store.js';
 import {createServer} from '../src/server.js';
 import {eveningBrief} from '../src/secretary.js';
@@ -77,4 +77,12 @@ test('Telegram accepts guest request, isolates owner data and rejects stale call
     await bot.handleUpdate(callback(123,old));
     assert.match(calls.at(-1).payload.text,/устарела/);
   }finally{store.close();}
+});
+
+test('voice accepts the time before the day and asks for a future time after it passes',()=>{
+  const zone='Europe/Moscow', now=new Date('2026-11-30T13:52:00Z');
+  assert.throws(()=>parseVoiceTask('Сходить в гараж в 8.00 сегодня.',zone,now),/08:00 уже прошло/);
+  assert.deepEqual(parseVoiceTask('Сходить в гараж в 20.00 сегодня.',zone,now),
+    {title:'Сходить в гараж',dueAt:'2026-11-30T17:00:00.000Z'});
+  assert.equal(parseVoiceTask('Напомни в 8:00 завтра сходить в гараж.',zone,now).dueAt,'2026-12-01T05:00:00.000Z');
 });
