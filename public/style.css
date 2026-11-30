@@ -97,3 +97,14 @@ h1 {font:normal clamp(38px,8vw,48px)/1 Georgia,serif}
 .close {width:44px;height:44px}
 dialog .submit {position:sticky;bottom:0;box-shadow:0 3px 0 var(--panel)}
 .priority-picker input[type=radio] {width:1px;height:1px;min-height:0;padding:0}
+
+button.task-name,button.clock{background:transparent;border:0;text-align:left;border-radius:7px;padding:5px 2px;min-height:44px;max-width:100%;line-height:1.25}
+button.task-name{font-weight:650;color:var(--text)}
+button.clock{font-weight:700;color:var(--mint)}
+@media(hover:hover){button.task-name:hover,button.clock:hover{background:#f3e7d9}}
+button.task-name:active,button.clock:active{background:#eedac9}
+#edit-context{overflow-wrap:anywhere}
+
+.repeat-custom:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px 10px}
+.repeat-custom label{grid-column:1/-1}
+@media(prefers-reduced-motion:no-preference){.repeat-custom:not([hidden]){animation:appear .18s ease-out}}

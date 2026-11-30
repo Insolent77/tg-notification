@@ -75,6 +75,16 @@ export function createServer(config,store,savePicker, members=new Map([[config.o
   app.post('/api/tasks/:id/reschedule',tgAuth,updateTask((store,id,data)=>store.reschedule(id,data.due_at,data.reason||'busy')));
   app.post('/api/tasks/:id/blocker',tgAuth,updateTask((store,id,data)=>store.noteBlocker(id,data.reason)));
   app.post('/api/tasks',tgAuth,withErrors(create));
+  app.post('/api/tasks/:id/edit',tgAuth,withErrors((req,res)=>{
+    const {title,due_at,revision,recurrence}=req.body||{};
+    const rename=typeof title==='string' && due_at===undefined;
+    const retime=title===undefined && typeof due_at==='string' && /(?:Z|[+-]\d\d:\d\d)$/u.test(due_at) && Number.isFinite(Date.parse(due_at));
+    if(!Number.isInteger(revision) || !(rename || retime))return res.status(400).json({error:'Проверь название или дату задачи.'});
+    const changes=rename?{title,revision}:{dueAt:new Date(due_at).toISOString(),revision,recurrence};
+    const task=req.member.store.edit(Number(req.params.id),changes);
+    if(!task)return res.status(409).json({error:'Задача изменилась. Открой её заново.'});
+    res.json({task});
+  }));
   app.post('/api/tasks/:id/reopen',tgAuth,updateTask((store,id,data)=>store.reopen(id,data.revision)));
   app.post('/api/tasks/:id/done',tgAuth,withErrors((req,res)=>{
     const task=req.member.store.done(req.params.id);

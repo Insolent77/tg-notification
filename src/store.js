@@ -1,3 +1,4 @@
+import {repeatRule,nextOccurrence} from './recurrence.js';
 import {createHash,randomBytes} from 'node:crypto';
 import {parseVoiceTask} from './intake.js';
 import Database from 'better-sqlite3';
@@ -50,6 +51,10 @@ export function openStore(path, ownerId, timeZone = 'Europe/Moscow') {
       PRIMARY KEY (owner_id,day,kind)
     );
   `);
+  const seriesColumns=db.prepare('PRAGMA table_info(recurring_tasks)').all().map(c=>c.name);
+  if(!seriesColumns.includes('unit'))db.exec("ALTER TABLE recurring_tasks ADD COLUMN unit TEXT NOT NULL DEFAULT 'week'");
+  if(!seriesColumns.includes('interval'))db.exec('ALTER TABLE recurring_tasks ADD COLUMN interval INTEGER NOT NULL DEFAULT 1');
+  if(!seriesColumns.includes('anchor_day'))db.exec('ALTER TABLE recurring_tasks ADD COLUMN anchor_day INTEGER NOT NULL DEFAULT 1');
   const columns=db.prepare("PRAGMA table_info(tasks)").all().map(x=>x.name);
   if(!columns.includes('priority')) db.exec("ALTER TABLE tasks ADD COLUMN priority TEXT NOT NULL DEFAULT 'medium'");
   if(!columns.includes('progress_count')) db.exec("ALTER TABLE tasks ADD COLUMN progress_count INTEGER NOT NULL DEFAULT 0");
@@ -79,9 +84,17 @@ export function openStore(path, ownerId, timeZone = 'Europe/Moscow') {
   const updateSchedule = db.prepare("UPDATE tasks SET revision=revision+1,followup='due',due_at=?, next_notify_at=?,reminder_count=0 WHERE id=? AND owner_id=? AND status='active'");
   const selectDue = db.prepare("SELECT * FROM tasks WHERE owner_id=? AND status='active' AND due_at IS NOT NULL AND (? IS NULL OR (due_at>=? AND due_at<?)) AND next_notify_at IS NOT NULL AND next_notify_at<=? AND (?=0 OR (reminder_count=0 AND followup='due')) ORDER BY next_notify_at LIMIT 25");
   const claim = db.prepare("UPDATE tasks SET next_notify_at=? WHERE id=? AND owner_id=? AND status='active' AND next_notify_at=?");
-  function nextWeek(iso) {
-    const date = new Date(iso);
-    return localToIso(shiftLocalDate(localDate(date,timeZone),7),localTime(date,timeZone),timeZone);
+  function scheduleSeries(task,due,rule){
+    const anchor=Number(localDate(new Date(due),timeZone).slice(-2));
+    const next=nextOccurrence(due,rule,anchor,timeZone);
+    if(task.series_id && db.prepare('SELECT 1 FROM recurring_tasks WHERE id=? AND owner_id=?').get(task.series_id,ownerId)){
+      db.prepare('UPDATE recurring_tasks SET title=?,unit=?,interval=?,anchor_day=?,next_at=? WHERE id=? AND owner_id=?')
+        .run(task.title,rule.unit,rule.interval,anchor,next,task.series_id,ownerId);
+    }else{
+      const series=db.prepare('INSERT INTO recurring_tasks(owner_id,title,category,priority,next_at,unit,interval,anchor_day) VALUES(?,?,?,?,?,?,?,?)')
+        .run(ownerId,task.title,task.category,task.priority,next,rule.unit,rule.interval,anchor);
+      db.prepare('UPDATE tasks SET series_id=? WHERE id=?').run(series.lastInsertRowid,task.id);
+    }
   }
   const digest = value=>createHash('sha256').update(value).digest('hex');
   // Repair only the two reported, unedited Telegram records from the November 30 rollout.
@@ -130,8 +143,8 @@ export function openStore(path, ownerId, timeZone = 'Europe/Moscow') {
         const due=series.next_at;
         const result=insert.run(ownerId,series.title,series.category,due,due,now(),series.priority);
         db.prepare('UPDATE tasks SET series_id=? WHERE id=?').run(series.id,result.lastInsertRowid);
-        let next=nextWeek(due);
-        while(next<=now()) next=nextWeek(next);
+        let next=nextOccurrence(due,series,series.anchor_day,timeZone);
+        while(next<=now()) next=nextOccurrence(next,series,series.anchor_day,timeZone);
         db.prepare('UPDATE recurring_tasks SET next_at=? WHERE id=? AND owner_id=?').run(next,series.id,ownerId);
       }
     }),
@@ -141,11 +154,19 @@ export function openStore(path, ownerId, timeZone = 'Europe/Moscow') {
       const title=changes.title===undefined ? task.title : String(changes.title).trim();
       if(!title || title.length>200) throw new Error('Название задачи должно содержать 1–200 символов');
       const due=changes.dueAt===undefined ? task.due_at : changes.dueAt;
-      if(changes.dueAt!==undefined && due && (!Number.isFinite(Date.parse(due)) || Date.parse(due)<=Date.now())) throw new Error('Время должно быть в будущем');
+      if(changes.dueAt!==undefined && due!==task.due_at && due && (!Number.isFinite(Date.parse(due)) || Date.parse(due)<=Date.now())) throw new Error('Время должно быть в будущем');
       return db.transaction(()=>{
-        db.prepare('UPDATE tasks SET title=?,due_at=?,next_notify_at=CASE WHEN ? THEN ? ELSE next_notify_at END,revision=revision+1 WHERE id=? AND owner_id=?').run(title,due,Number(changes.dueAt!==undefined),due,id,ownerId);
-        if(task.series_id) {
-          db.prepare('UPDATE recurring_tasks SET title=?,next_at=CASE WHEN ? THEN ? ELSE next_at END WHERE id=? AND owner_id=?').run(title,Number(changes.dueAt!==undefined),changes.dueAt ? nextWeek(changes.dueAt) : null,task.series_id,ownerId);
+        db.prepare('UPDATE tasks SET title=?,due_at=?,next_notify_at=CASE WHEN ? THEN ? ELSE next_notify_at END,revision=revision+1 WHERE id=? AND owner_id=?').run(title,due,Number(due!==task.due_at),due,id,ownerId);
+        const series=task.series_id && db.prepare('SELECT * FROM recurring_tasks WHERE id=? AND owner_id=?').get(task.series_id,ownerId);
+        const rule=changes.recurrence===undefined ? series : repeatRule(changes.recurrence);
+        if(rule && (due!==task.due_at || changes.recurrence!==undefined)){
+          if(!due)throw new Error('Укажите дату для повтора');
+          scheduleSeries({...task,title},due,rule);
+        }else if(series && changes.recurrence===null){
+          db.prepare('DELETE FROM recurring_tasks WHERE owner_id=? AND id=?').run(ownerId,task.series_id);
+          db.prepare('UPDATE tasks SET series_id=NULL WHERE owner_id=? AND series_id=?').run(ownerId,task.series_id);
+        }else if(series && changes.title!==undefined){
+          db.prepare('UPDATE recurring_tasks SET title=? WHERE id=? AND owner_id=?').run(title,task.series_id,ownerId);
         }
         return store.get(id);
       })();
@@ -164,15 +185,12 @@ export function openStore(path, ownerId, timeZone = 'Europe/Moscow') {
         if (timestamp <= Date.now()) throw new Error('Напоминание должно быть в будущем');
         iso = new Date(timestamp).toISOString();
       }
-      if (recurrence && (recurrence !== 'weekly' || !iso)) throw new Error('Для еженедельного повтора укажите дату и время');
+      const rule=repeatRule(recurrence);
+      if(rule && !iso)throw new Error('Укажите дату для повтора');
       return db.transaction(() => {
         const result = insert.run(ownerId, cleanTitle, cleanCategory, iso, iso, now(), priority);
         const id = Number(result.lastInsertRowid);
-        if (recurrence === 'weekly') {
-          const next = nextWeek(iso);
-          const series = db.prepare('INSERT INTO recurring_tasks(owner_id,title,category,priority,next_at) VALUES(?,?,?,?,?)').run(ownerId,cleanTitle,cleanCategory,priority,next);
-          db.prepare('UPDATE tasks SET series_id=? WHERE id=?').run(series.lastInsertRowid,id);
-        }
+        if(rule)scheduleSeries(store.get(id),iso,rule);
         return store.get(id);
       })();
     },
@@ -185,7 +203,7 @@ export function openStore(path, ownerId, timeZone = 'Europe/Moscow') {
     }),
     get(id) { return getStatement.get(Number(id), ownerId) || null; },
     purgeCompleted,
-    list() { return db.prepare("SELECT * FROM tasks WHERE owner_id=? AND (status='active' OR completed_at > ?) ORDER BY status ASC, CASE WHEN due_at IS NULL THEN 1 ELSE 0 END, due_at ASC, created_at DESC").all(ownerId,retentionCutoff()); },
+    list() { return db.prepare("SELECT tasks.*,r.unit AS repeat_unit,r.interval AS repeat_interval FROM tasks LEFT JOIN recurring_tasks r ON tasks.series_id=r.id AND tasks.owner_id=r.owner_id WHERE tasks.owner_id=? AND (status='active' OR completed_at > ?) ORDER BY status ASC, CASE WHEN due_at IS NULL THEN 1 ELSE 0 END, due_at ASC, created_at DESC").all(ownerId,retentionCutoff()); },
     delete(id) {
       return db.transaction(()=>{
         const task=store.get(id);

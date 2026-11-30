@@ -129,6 +129,82 @@ $('move-form').onsubmit=e=>{
   e.preventDefault();
   try{reschedule(localToIso(...moveWhen.value(),state.zone));}catch(error){showError(error.message,'move-error');}
 };
+function repeatControl(root){
+  const presets=[['none','Без повтора'],['day','Ежедневно'],['weekday','Рабочие дни'],['week','Еженедельно'],['month','Ежемесячно'],['year','Ежегодно'],['custom','Настроить…']];
+  const label=make('label','','Повтор');
+  const mode=make('select');
+  label.htmlFor=mode.id=root.id+'-mode';
+  for(const [v,text] of presets)mode.add(new Option(text,v));
+  const custom=make('div','repeat-custom');
+  const count=make('input');count.type='number';count.min=1;count.max=99;count.step=1;count.required=true;
+  const units=make('select');units.setAttribute('aria-label','Единица интервала');
+  for(const [v,text] of [['day','дн.'],['week','нед.'],['month','мес.'],['year','г.']])units.add(new Option(text,v));
+  const caption=make('label','','Повторять каждые');caption.htmlFor=count.id=root.id+'-interval';
+  custom.append(caption,count,units);root.append(label,mode,custom);
+  function sync(){custom.hidden=mode.value!=='custom';count.disabled=custom.hidden;}
+  mode.onchange=sync;
+  return {
+    set(unit,interval=1){mode.value=interval>1?'custom':unit||'none';count.value=interval||1;units.value=unit||'day';sync();},
+    value(){if(mode.value==='none')return null;return mode.value==='custom'?{unit:units.value,interval:count.valueAsNumber}:{unit:mode.value,interval:1};},
+    enable(enabled){count.disabled=!enabled || mode.value!=='custom';}
+  };
+}
+const createRepeat=repeatControl($('create-repeat'));
+const editRepeat=repeatControl($('edit-repeat'));
+const editDialog=$('edit-dialog');
+const editWhen=dateTimePicker($('edit-when'));
+let editing;
+function openEdit(task,field){
+  const rename=field==='title';
+  editing={task,rename};
+  $('edit-heading').textContent=rename?'Изменить название':'Дата и время';
+  $('edit-name').hidden=!rename;
+  $('edit-title').disabled=!rename;
+  $('edit-title').value=task.title;
+  $('edit-when').hidden=rename;
+  $('edit-repeat').hidden=rename;
+  editRepeat.set(task.repeat_unit,task.repeat_interval||1);
+  editRepeat.enable(!rename);
+  $('edit-context').hidden=rename;
+  $('edit-context').textContent=task.title;
+  editWhen.enable(!rename);
+  if(!rename){
+    const date=task.due_at?new Date(task.due_at):new Date(Date.now()+3600000);
+    const day=dateKey(date);
+    const today=dateKey(new Date());
+    editWhen.reset(day,localTime(date,state.zone),day<today?day:today);
+  }
+  showError('','edit-error');
+  editDialog.showModal();
+  if(rename){$('edit-title').focus();$('edit-title').select();}
+}
+$('edit-close').onclick=()=>editDialog.close();
+$('edit-form').onsubmit=async event=>{
+  event.preventDefault();
+  const button=$('edit-form').querySelector('.submit');
+  if(button.disabled)return;
+  const session=editing;
+  const {task,rename}=session;
+  try{
+    button.disabled=true;
+    const changes=rename?{title:$('edit-title').value.trim()}:{due_at:localToIso(...editWhen.value(),state.zone)};
+    if(rename && !changes.title)throw new Error('Введи название задачи.');
+    if(!rename){
+      const rule=editRepeat.value();
+      if((rule?.unit??null)!==(task.repeat_unit??null) || (rule?.interval??1)!==(task.repeat_interval??1))changes.recurrence=rule;
+    }
+    if((rename && changes.title===task.title) || (!rename && changes.due_at===task.due_at && changes.recurrence===undefined)){editDialog.close();return;}
+    const {task:updated}=await request('/api/tasks/'+task.id+'/edit',{method:'POST',body:JSON.stringify({...changes,revision:task.revision})});
+    if(editing===session && editDialog.open){
+      if(!rename)state.day=dateKey(new Date(updated.due_at));
+      editDialog.close();
+    }
+    await refresh();
+  }catch(error){
+    if(editing===session && editDialog.open)showError(error.message,'edit-error');
+    await refresh();
+  }finally{button.disabled=false;}
+};
 function dayLabel(key,options){
   return new Intl.DateTimeFormat('ru-RU',{timeZone:'UTC',...options}).format(new Date(key+'T12:00:00Z'));
 }
@@ -175,14 +251,23 @@ function render() {
     check.type='button';check.setAttribute('aria-label',done?'Вернуть в невыполненные':'Отметить выполненной');
     check.onclick=()=>toggleCompletion(task,check);
     const content=make('div','task-content');
-    content.append(make('div','task-name',task.title));
+    const title=make(done?'div':'button','task-name',task.title);
+    const clock=make(done?'span':'button','clock',task.due_at?localTime(new Date(task.due_at),state.zone):'—');
+    if(!done){
+      title.type=clock.type='button';
+      title.setAttribute('aria-label','Изменить название: '+task.title);
+      clock.setAttribute('aria-label','Изменить дату и время: '+task.title);
+      title.onclick=()=>openEdit(task,'title');
+      clock.onclick=()=>openEdit(task,'time');
+    }
+    content.append(title);
     const meta=make('div','meta');
     const badge=make('span','',priorityLabels[task.priority] || priorityLabels.medium);
     meta.append(make('span','',task.category),badge);
     if(done || (task.due_at && taskDay(task)<today))meta.append(make('span','', (done?'':'Просрочено · ')+formatDue(task.due_at)));
     if(task.progress_count)meta.append(make('span','','Прогресс: '+task.progress_count));
     content.append(meta);
-    item.append(make('span','clock',task.due_at?localTime(new Date(task.due_at),state.zone):'—'),content,check);
+    item.append(clock,content,check);
     if(!done){
       const controls=make('div','task-actions');
       const begin=make('button','action-button','▶ Начинаю');
@@ -235,6 +320,7 @@ $('retry').onclick=refresh;
 const dialog=$('task-dialog');
 function openCreateForm(){
   $('task-form').reset();
+  createRepeat.set(null);
   const initial=new Date(Date.now()+3600000);
   $('schedule').hidden=false;
   createWhen.enable(true);
@@ -249,6 +335,7 @@ $('close-dialog').onclick=()=>dialog.close();
 $('remind').onchange=()=>{
   $('schedule').hidden=!$('remind').checked;
   createWhen.enable($('remind').checked);
+  createRepeat.enable($('remind').checked);
 };
 $('task-form').onsubmit=async event=>{
   event.preventDefault();
@@ -258,7 +345,7 @@ $('task-form').onsubmit=async event=>{
   submit.disabled=true;
   try {
     const when=$('remind').checked?localToIso(...createWhen.value(),state.zone):null;
-    const recurrence=when && $('weekly').checked?'weekly':null;
+    const recurrence=when?createRepeat.value():null;
     await request('/api/tasks',{method:'POST',body:JSON.stringify({title,due_at:when,recurrence,priority:$('task-form').elements.priority.value})});
     state.day=when?dateKey(new Date(when)):'none';
     dialog.close();await refresh();

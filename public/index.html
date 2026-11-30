@@ -37,10 +37,21 @@
       <div id="schedule">
         <div id="create-when"></div>
         <small id="zone"></small>
-        <label class="check-label"><input type="checkbox" id="weekly"> Раз в неделю</label>
+        <div id="create-repeat"></div>
       </div>
       <button class="submit" type="submit">Сохранить задачу</button>
       <p id="form-error" class="error" role="alert" hidden></p>
+    </form>
+  </dialog>
+  <dialog id="edit-dialog" aria-labelledby="edit-heading">
+    <form id="edit-form">
+      <div class="dialog-head"><h2 id="edit-heading"></h2><button id="edit-close" type="button" class="close" aria-label="Закрыть">×</button></div>
+      <div id="edit-name"><label for="edit-title">Название задачи</label><input id="edit-title" required maxlength="200"></div>
+      <p id="edit-context" class="muted"></p>
+      <div id="edit-when"></div>
+      <div id="edit-repeat"></div>
+      <p id="edit-error" class="error" role="alert" hidden></p>
+      <button class="submit" type="submit">Сохранить</button>
     </form>
   </dialog>
   <dialog id="move-dialog" aria-labelledby="move-heading">
