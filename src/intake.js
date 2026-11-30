@@ -59,6 +59,21 @@ export function parseVoiceTask(transcript,zone,now=new Date()) {
     return task;
   }
   if(/\sбез напоминания$/iu.test(body))return parseRequest('Напомни '+body,zone,now);
+  // A relative day may appear inside the title: "сходить завтра в гараж, шесть вечера".
+  const relative=body.match(/(?:^|[\s,])(сего\s*дня|завтра)(?=$|[\s,])/iu);
+  if(relative){
+    const words=body.replace(relative[0],' ').trim().split(/[,\s]+/u);
+    for(let i=Math.max(1,words.length-6);i<words.length;i++){
+      const suffix=words.slice(i).join(' ');
+      const digital=suffix.match(/^(?:в )?([01]?\d|2[0-3])[:.]([0-5]\d)$/iu);
+      const clock=digital?digital[1].padStart(2,'0')+':'+digital[2]:spokenClock(suffix);
+      if(!clock)continue;
+      const day=shiftLocalDate(localDate(now,zone),Number(relative[1].toLowerCase()==='завтра'));
+      const dueAt=localToIso(day,clock,zone);
+      if(Date.parse(dueAt)<=now.getTime())throw new Error('Время '+clock+' уже прошло. Повтори задачу с будущей датой и временем.');
+      return {title:words.slice(0,i).join(' '),dueAt};
+    }
+  }
   const numeric=body.match(/^(.+?)[,\s]+(?:в\s+)?([01]?\d|2[0-3])[:.]([0-5]\d)$/iu);
   const spoken=body.match(/^(.+)[,\s]+((?:в|во)\s+.+)$/iu);
   const clock=numeric?numeric[2].padStart(2,'0')+':'+numeric[3]:spoken && spokenClock(spoken[2]);

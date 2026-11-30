@@ -102,3 +102,10 @@ test('dictated errands save immediately with the next local time or without a re
   assert.equal(parseVoiceTask('Сходить в гараж в восемь утра',zone,now).dueAt,'2026-12-01T05:00:00.000Z');
   assert.deepEqual(parseVoiceTask('Сходить в гараж.',zone,now),{title:'Сходить в гараж'});
 });
+
+test('voice extracts tomorrow inside the errand and an evening time at the end',()=>{
+  for(const ending of ['шесть вечера','6 вечера','18:00']){
+    assert.deepEqual(parseVoiceTask('Сходить завтра в гараж, '+ending+'.','Europe/Moscow',new Date('2026-11-30T13:58Z')),
+      {title:'Сходить в гараж',dueAt:'2026-12-01T15:00:00.000Z'});
+  }
+});

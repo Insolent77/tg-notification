@@ -80,9 +80,15 @@ async function doAction(id,action){
   try {await request('/api/tasks/'+id+'/'+action,{method:'POST'});await refresh();}
   catch(e){showError(e.message);}
 }
-async function complete(id){
-  try {await request('/api/tasks/'+id+'/done',{method:'POST'});await refresh();}
-  catch(e){showError(e.message);}
+async function toggleCompletion(task,button){
+  const done=task.status==='done';
+  button.disabled=true;
+  try {
+    const {task:updated}=await request('/api/tasks/'+task.id+(done?'/reopen':'/done'),{method:'POST',body:JSON.stringify({revision:task.revision})});
+    if(done)state.day=updated.due_at?dateKey(new Date(updated.due_at)):'none';
+    await refresh();
+  }catch(e){showError(e.message);}
+  finally{button.disabled=false;}
 }
 const moveDialog=$('move-dialog');
 function openMove(id,planning=false){
@@ -166,9 +172,8 @@ function render() {
     const done=task.status==='done';
     const item=make('article','task'+(done?' done':''));
     const check=make('button','check-task',done?'✓':'');
-    check.type='button';check.setAttribute('aria-label',done?'Выполнено':'Отметить выполненной');
-    check.disabled=done;
-    check.onclick=()=>complete(task.id);
+    check.type='button';check.setAttribute('aria-label',done?'Вернуть в невыполненные':'Отметить выполненной');
+    check.onclick=()=>toggleCompletion(task,check);
     const content=make('div','task-content');
     content.append(make('div','task-name',task.title));
     const meta=make('div','meta');

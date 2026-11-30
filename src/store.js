@@ -179,6 +179,12 @@ export function openStore(path, ownerId, timeZone = 'Europe/Moscow') {
         return db.prepare("DELETE FROM tasks WHERE id=? AND owner_id=? AND status='active'").run(Number(id),ownerId).changes > 0;
       })();
     },
+    reopen: db.transaction((id,revision)=>{
+      const result=db.prepare("UPDATE tasks SET status='active',completed_at=NULL,next_notify_at=due_at,reminder_count=0,followup='due',revision=revision+1 WHERE owner_id=? AND id=? AND status='done' AND revision=?").run(ownerId,Number(id),revision);
+      if(!result.changes)return null;
+      event(Number(id),'reopen');
+      return store.get(id);
+    }),
     done(id) {
       const result = updateDone.run(now(), Number(id), ownerId);
       if(result.changes)event(Number(id),'done');

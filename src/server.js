@@ -75,6 +75,7 @@ export function createServer(config,store,savePicker, members=new Map([[config.o
   app.post('/api/tasks/:id/reschedule',tgAuth,updateTask((store,id,data)=>store.reschedule(id,data.due_at,data.reason||'busy')));
   app.post('/api/tasks/:id/blocker',tgAuth,updateTask((store,id,data)=>store.noteBlocker(id,data.reason)));
   app.post('/api/tasks',tgAuth,withErrors(create));
+  app.post('/api/tasks/:id/reopen',tgAuth,updateTask((store,id,data)=>store.reopen(id,data.revision)));
   app.post('/api/tasks/:id/done',tgAuth,withErrors((req,res)=>{
     const task=req.member.store.done(req.params.id);
     if(!task) return res.status(404).json({error:'Active task not found'});

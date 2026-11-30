@@ -66,3 +66,20 @@ test('scheduled evening message is sent only for completed or outstanding tasks'
   assert.match(messages[0],/выполнено 1, осталось 0/);
   assert.match(messages[1],/выполнено 0, осталось 1/);
 });
+
+test('reopening restores the original reminder and also works for unscheduled tasks',()=>{
+  const store=openStore(':memory:',123);
+  try{
+    for(const dueAt of [null,new Date(Date.now()+3600000).toISOString()]){
+      const task=store.create({title:'Гараж',dueAt});
+      const done=store.done(task.id);
+      const reopened=store.reopen(done.id,done.revision);
+      assert.equal(reopened.status,'active');
+      assert.equal(reopened.completed_at,null);
+      assert.equal(reopened.next_notify_at,dueAt);
+      assert.equal(store.reopen(done.id,done.revision),null);
+      store.done(task.id);
+      assert.equal(store.reopen(done.id,done.revision),null);
+    }
+  }finally{store.close();}
+});
