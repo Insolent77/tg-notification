@@ -176,7 +176,6 @@ export function createBot(config, store, options) {
           if (!task) return ctx.reply('Эта задача уже была удалена.');
           return ctx.reply('Записано: «'+task.title+'», '+whenLabel(task)+' ('+config.timeZone+').');
         }
-        if(ctx.message.voice && !message.trim().endsWith('?'))return ctx.reply(heard+'Чтобы сохранить задачу, скажи, например, «Купить молоко завтра в 18:00» или «Купить молоко без напоминания».');
         if (guest || ctx.message.voice) {
           if (!message.startsWith('/') && config.openaiApiKey) {
             try { return ctx.reply(await assistantReply(config,store,message,ctx.from.id)); }

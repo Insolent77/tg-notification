@@ -15,6 +15,29 @@ export function parseRequest(text, zone, now = new Date()) {
   return {title, dueAt: localToIso(date, time.padStart(5,'0'), zone)};
 }
 
+const numbers='ноль один два три четыре пять шесть семь восемь девять десять одиннадцать двенадцать тринадцать четырнадцать пятнадцать шестнадцать семнадцать восемнадцать девятнадцать'.split(' ');
+function spokenNumber(words){
+  if(/^\d{1,2}$/.test(words))return Number(words);
+  const single=numbers.indexOf(words);
+  if(single>=0)return single;
+  const [tens,unit,...extra]=words.split(' ');
+  const base={двадцать:20,тридцать:30,сорок:40,пятьдесят:50}[tens];
+  const tail=unit?numbers.indexOf(unit):0;
+  return base && !extra.length && tail>=0 && tail<=9?base+tail:NaN;
+}
+function spokenClock(value){
+  const parts=value.toLowerCase().replace(/^(?:в|во)\s+/u,'').trim().split(/\s+/u);
+  const period=['вечера','утра','ночи','дня'].includes(parts.at(-1))?parts.pop():null;
+  for(let n=Math.min(2,parts.length);n>=1;n--){
+    let hour=spokenNumber(parts.slice(0,n).join(' '));
+    const rest=parts.slice(n).join(' ').replace(/^ноль /u,'');
+    const minute=rest?spokenNumber(rest):0;
+    if(!Number.isInteger(hour)||hour>23||!Number.isInteger(minute)||minute>59)continue;
+    if(period && hour<=12)hour=hour%12+(['вечера','дня'].includes(period)?12:0);
+    return String(hour).padStart(2,'0')+':'+String(minute).padStart(2,'0');
+  }
+}
+
 export function parseVoiceTask(transcript,zone,now=new Date()) {
   const text=transcript.trim().replace(/[.!]+$/u,'').replace(/,\s*(?=(?:сегодня|завтра)\s)/giu,' ');
   if (text.endsWith('?')) return null;
@@ -36,7 +59,17 @@ export function parseVoiceTask(transcript,zone,now=new Date()) {
     return task;
   }
   if(/\sбез напоминания$/iu.test(body))return parseRequest('Напомни '+body,zone,now);
-  return parseRequest(text,zone,now);
+  const numeric=body.match(/^(.+?)[,\s]+(?:в\s+)?([01]?\d|2[0-3])[:.]([0-5]\d)$/iu);
+  const spoken=body.match(/^(.+)[,\s]+((?:в|во)\s+.+)$/iu);
+  const clock=numeric?numeric[2].padStart(2,'0')+':'+numeric[3]:spoken && spokenClock(spoken[2]);
+  const title=(numeric||spoken)?.[1].replace(/[,\s]+$/u,'');
+  if(clock && !/(?:^|\s)(?:сегодня|завтра|послезавтра|понедельник|вторник|среду|четверг|пятницу|субботу|воскресенье)(?:\s|$)/iu.test(title)){
+    const today=localDate(now,zone);
+    let dueAt=localToIso(today,clock,zone);
+    if(Date.parse(dueAt)<=now.getTime())dueAt=localToIso(shiftLocalDate(today,1),clock,zone);
+    return {title,dueAt};
+  }
+  return {title:body};
 }
 
 export class VoiceError extends Error {}
@@ -59,6 +92,7 @@ export async function transcribe(ctx, config) {
   form.set('file',blob.slice(0,blob.size,'audio/ogg'),'message.ogg');
   form.set('model','whisper-large-v3-turbo');
   form.set('language','ru');
+  form.set('prompt','Русская речь. Личные задачи и напоминания. Время записывается цифрами, например 18:00 или 19:30.');
   for(let attempt=0;attempt<2;attempt++){
     let response;
     try {

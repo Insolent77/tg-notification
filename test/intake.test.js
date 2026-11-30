@@ -93,3 +93,12 @@ test('voice recognizes split segodnya inside the schedule',()=>{
     assert.deepEqual(parseVoiceTask(phrase,'Europe/Moscow',now),{title:'Ходить в гараж',dueAt:'2026-11-30T16:00:00.000Z'});
   }
 });
+
+test('dictated errands save immediately with the next local time or without a reminder',()=>{
+  const now=new Date('2026-11-30T13:58Z'),zone='Europe/Moscow';
+  for(const ending of ['18.00','в восемнадцать ноль ноль','в шесть вечера']){
+    assert.deepEqual(parseVoiceTask('Сходить в гараж '+ending+'.',zone,now),{title:'Сходить в гараж',dueAt:'2026-11-30T15:00:00.000Z'});
+  }
+  assert.equal(parseVoiceTask('Сходить в гараж в восемь утра',zone,now).dueAt,'2026-12-01T05:00:00.000Z');
+  assert.deepEqual(parseVoiceTask('Сходить в гараж.',zone,now),{title:'Сходить в гараж'});
+});
