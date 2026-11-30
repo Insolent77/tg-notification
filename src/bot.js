@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto';
-import {parseRequest, transcribe} from './intake.js';
+import {parseRequest, transcribe, VoiceError} from './intake.js';
 import {assistantReply} from './assistant.js';
 import { Bot, InlineKeyboard, Keyboard } from 'grammy';
 import { localDate, localTime, localToIso, shiftLocalDate } from './dates.js';
@@ -163,7 +163,7 @@ export function createBot(config, store, options) {
         let message = ctx.message.text;
         if (!message) {
           try { message = await transcribe(ctx,config); }
-          catch { return ctx.reply('Не удалось распознать голосовое. Проверь подключение распознавания или отправь текст.'); }
+          catch (error) { return ctx.reply(error instanceof VoiceError ? error.message : 'Не удалось обработать запись. Попробуй ещё раз.'); }
         }
         let input;
         try { input = parseRequest(message.trim(),config.timeZone); }

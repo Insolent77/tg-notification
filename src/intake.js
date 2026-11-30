@@ -15,18 +15,39 @@ export function parseRequest(text, zone, now = new Date()) {
   return {title, dueAt: localToIso(date, time.padStart(5,'0'), zone)};
 }
 
+export class VoiceError extends Error {}
+
 export async function transcribe(ctx, config) {
-  if (!config.openaiApiKey) throw new Error('Для голосовых нужен OPENAI_API_KEY. Можно отправить текст.');
-  const voice = ctx.message.voice;
-  if (!voice.file_size || voice.file_size > 8_000_000 || voice.duration > 120) throw new Error('Пришли голосовое длительностью до двух минут.');
-  const file = await ctx.getFile();
-  const download = await fetch('https://api.telegram.org/file/bot'+config.botToken+'/'+file.file_path,{signal:AbortSignal.timeout(20000)});
-  if (!download.ok) throw new Error('Не удалось получить голосовое.');
-  const form = new FormData();
-  form.set('file',await download.blob(),'message.ogg');
+  if (!config.openaiApiKey) throw new VoiceError('Распознавание не настроено. Добавь OPENAI_API_KEY в Variables сервиса бота на Railway и примени изменения.');
+  const voice=ctx.message.voice;
+  const maxBytes=8_000_000;
+  if (voice.file_size>maxBytes || voice.duration>120) throw new VoiceError('Пришли голосовое до двух минут и до 8 МБ.');
+  let blob;
+  try {
+    const file=await ctx.getFile();
+    if(!file.file_path || file.file_size>maxBytes) throw new Error();
+    const download=await fetch('https://api.telegram.org/file/bot'+config.botToken+'/'+file.file_path,{signal:AbortSignal.timeout(20000)});
+    if(!download.ok) throw new Error();
+    blob=await download.blob();
+  } catch {throw new VoiceError('Боту не удалось скачать запись из Telegram. Отправь голосовое ещё раз.');}
+  if(!blob.size || blob.size>maxBytes) throw new VoiceError('Пришли непустую запись до 8 МБ.');
+  const form=new FormData();
+  form.set('file',blob.slice(0,blob.size,'audio/ogg'),'message.ogg');
   form.set('model','whisper-1');
   form.set('language','ru');
-  const response = await fetch('https://api.openai.com/v1/audio/transcriptions',{method:'POST',headers:{Authorization:'Bearer '+config.openaiApiKey},body:form,signal:AbortSignal.timeout(45000)});
-  if (!response.ok) throw new Error('Распознавание сейчас недоступно.');
-  return (await response.json()).text.trim();
+  let response;
+  try {
+    response=await fetch('https://api.openai.com/v1/audio/transcriptions',{method:'POST',headers:{Authorization:'Bearer '+config.openaiApiKey},body:form,signal:AbortSignal.timeout(45000)});
+  } catch {throw new VoiceError('Сервис распознавания не ответил. Попробуй ещё раз чуть позже.');}
+  const result=await response.json().catch(()=>null);
+  if(!response.ok){
+    if(response.status===401)throw new VoiceError('OpenAI отклонил ключ распознавания. Проверь OPENAI_API_KEY в Railway.');
+    if(result?.error?.code==='insufficient_quota')throw new VoiceError('Исчерпана квота OpenAI API. Проверь баланс и лимиты проекта.');
+    if(response.status===403)throw new VoiceError('OpenAI запретил доступ к распознаванию для этого запроса.');
+    if(response.status===429)throw new VoiceError('Сервис ограничил частоту запросов. Попробуй чуть позже.');
+    throw new VoiceError('Сервис распознавания вернул ошибку HTTP '+response.status+'.');
+  }
+  const text=result?.text?.trim();
+  if(!text)throw new VoiceError('В записи не удалось разобрать речь. Попробуй записать ещё раз.');
+  return text;
 }
