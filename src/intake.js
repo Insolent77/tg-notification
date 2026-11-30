@@ -1,17 +1,19 @@
 import {localDate, localToIso, shiftLocalDate} from './dates.js';
 
+const dayOffsets={сегодня:0,завтра:1,послезавтра:2};
+
 export function parseRequest(text, zone, now = new Date()) {
   const prefix = /^(?:\/task|(?:поставь|создай|добавь)(?: мне)? задач(?:у|ку)|напомни)\s*[:,]?\s+/iu;
   if (!prefix.test(text)) return null;
   const body = text.replace(prefix, '').trim();
-  const schedule = body.match(/^(.+?)\s+(сегодня|завтра|\d{4}-\d{2}-\d{2})\s+(?:в\s+)?(\d{1,2}:\d{2})[.!]?$/iu);
+  const schedule = body.match(/^(.+?)\s+(сегодня|завтра|послезавтра|\d{4}-\d{2}-\d{2})\s+(?:в\s+)?(\d{1,2}:\d{2})[.!]?$/iu);
   if (!schedule) {
     const plain = body.match(/^(.+?)\s+без напоминания[.!]?$/iu);
     if (plain) return {title: plain[1]};
     throw new Error('Например: «Поставь задачу купить масло завтра в 18:00». Можно также указать дату ГГГГ-ММ-ДД или написать «без напоминания».');
   }
   const [,title,day,time] = schedule;
-  const date = /^\d/.test(day) ? day : shiftLocalDate(localDate(now, zone), Number(day.toLowerCase() === 'завтра'));
+  const date = /^\d/.test(day) ? day : shiftLocalDate(localDate(now, zone), dayOffsets[day.toLowerCase()]);
   return {title, dueAt: localToIso(date, time.padStart(5,'0'), zone)};
 }
 
@@ -42,7 +44,7 @@ export function parseVoiceTask(transcript,zone,now=new Date()) {
   const text=transcript.trim().replace(/[.!]+$/u,'').replace(/,\s*(?=(?:сегодня|завтра)\s)/giu,' ');
   if (text.endsWith('?')) return null;
   const body=text.replace(/^(?:напомни(?: мне)?|(?:поставь|добавь|создай)(?: мне)? задач(?:у|ку))[\s,:]+/iu,'');
-  const date='(сего\\s*дня|завтра|\\d{4}-\\d{2}-\\d{2})';
+  const date='(сего\\s*дня|завтра|послезавтра|\\d{4}-\\d{2}-\\d{2})';
   const time='(?:в\\s+)?(\\d{1,2})(?:[:.](\\d{2}))?';
   // Normalize "в 8.00 сегодня" to the same order as "сегодня в 8.00".
   const timeThenDay=new RegExp('(^|\\s)(в\\s+\\d{1,2}(?:[:.]\\d{2})?),?\\s+'+date+'(?=$|[,\\s])','iu');
@@ -60,7 +62,7 @@ export function parseVoiceTask(transcript,zone,now=new Date()) {
   }
   if(/\sбез напоминания$/iu.test(body))return parseRequest('Напомни '+body,zone,now);
   // A relative day may appear inside the title: "сходить завтра в гараж, шесть вечера".
-  const relative=body.match(/(?:^|[\s,])(сего\s*дня|завтра)(?=$|[\s,])/iu);
+  const relative=body.match(/(?:^|[\s,])(сего\s*дня|завтра|послезавтра)(?=$|[\s,])/iu);
   if(relative){
     const words=body.replace(relative[0],' ').trim().split(/[,\s]+/u);
     for(let i=Math.max(1,words.length-6);i<words.length;i++){
@@ -68,7 +70,7 @@ export function parseVoiceTask(transcript,zone,now=new Date()) {
       const digital=suffix.match(/^(?:в )?([01]?\d|2[0-3])[:.]([0-5]\d)$/iu);
       const clock=digital?digital[1].padStart(2,'0')+':'+digital[2]:spokenClock(suffix);
       if(!clock)continue;
-      const day=shiftLocalDate(localDate(now,zone),Number(relative[1].toLowerCase()==='завтра'));
+      const day=shiftLocalDate(localDate(now,zone),dayOffsets[relative[1].toLowerCase().replace(/\s+/gu,'')]);
       const dueAt=localToIso(day,clock,zone);
       if(Date.parse(dueAt)<=now.getTime())throw new Error('Время '+clock+' уже прошло. Повтори задачу с будущей датой и временем.');
       return {title:words.slice(0,i).join(' '),dueAt};

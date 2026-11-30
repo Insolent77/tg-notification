@@ -1,4 +1,5 @@
 import {createHash,randomBytes} from 'node:crypto';
+import {parseVoiceTask} from './intake.js';
 import Database from 'better-sqlite3';
 import {localDate, localTime, localToIso, shiftLocalDate} from './dates.js';
 import { mkdirSync } from 'node:fs';
@@ -83,6 +84,20 @@ export function openStore(path, ownerId, timeZone = 'Europe/Moscow') {
     return localToIso(shiftLocalDate(localDate(date,timeZone),7),localTime(date,timeZone),timeZone);
   }
   const digest = value=>createHash('sha256').update(value).digest('hex');
+  // Repair only the two reported, unedited Telegram records from the November 30 rollout.
+  // Compare fingerprints so private task titles do not go into the repository.
+  const reportedTitles=new Set(["12e0a1383d0604bf13c6276466edb4581cf83981d604b9b4d2dd4e081ac1edbf","d50e86181eefcf7dd00a6ff6ec6209ab725525c46c0b523afd92f1f8b7e91457"]);
+  db.transaction(()=>{
+    const rows=db.prepare(`SELECT id,title,created_at FROM tasks WHERE owner_id=? AND revision=0 AND status='active'
+      AND due_at IS NULL AND created_at>=? AND created_at<? AND id IN (SELECT task_id FROM message_tasks)`)
+      .all(ownerId,'2026-11-29T21:00:00.000Z','2026-11-30T21:00:00.000Z');
+    for(const row of rows){
+      if(!reportedTitles.has(digest(row.title.trim().toLowerCase())))continue;
+      const parsed=parseVoiceTask(row.title,timeZone,new Date(row.created_at));
+      if(parsed?.dueAt)db.prepare('UPDATE tasks SET title=?,due_at=?,next_notify_at=?,revision=revision+1 WHERE id=? AND owner_id=?')
+        .run(parsed.title,parsed.dueAt,parsed.dueAt,row.id,ownerId);
+    }
+  })();
   const store = {
     confirmKeyboardDevice(ticketHash,deviceHash) {
       if (![ticketHash,deviceHash].every(v=>typeof v==='string' && /^[0-9a-f]{64}$/.test(v))) return false;
