@@ -19,7 +19,7 @@ export function parseVoiceTask(transcript,zone,now=new Date()) {
   const text=transcript.trim().replace(/[.!]+$/u,'').replace(/,\s*(?=(?:сегодня|завтра)\s)/giu,' ');
   if (text.endsWith('?')) return null;
   const body=text.replace(/^(?:напомни(?: мне)?|(?:поставь|добавь|создай)(?: мне)? задач(?:у|ку))[\s,:]+/iu,'');
-  const date='(сегодня|завтра|\\d{4}-\\d{2}-\\d{2})';
+  const date='(сего\\s*дня|завтра|\\d{4}-\\d{2}-\\d{2})';
   const time='(?:в\\s+)?(\\d{1,2})(?:[:.](\\d{2}))?';
   // Normalize "в 8.00 сегодня" to the same order as "сегодня в 8.00".
   const timeThenDay=new RegExp('(^|\\s)(в\\s+\\d{1,2}(?:[:.]\\d{2})?),?\\s+'+date+'(?=$|[,\\s])','iu');
@@ -29,7 +29,7 @@ export function parseVoiceTask(transcript,zone,now=new Date()) {
   if(first || last){
     const [title,day,hour,minute]=first?[first[4],first[1],first[2],first[3]]:last.slice(1);
     const clock=hour.padStart(2,'0')+':'+(minute||'00');
-    const task=parseRequest('Напомни '+title+' '+day+' в '+clock,zone,now);
+    const task=parseRequest('Напомни '+title+' '+day.replace(/\s+/gu,'')+' в '+clock,zone,now);
     if(Date.parse(task.dueAt)<=now.getTime()){
       throw new Error('Время '+clock+' уже прошло. Повтори задачу с будущей датой и временем.');
     }

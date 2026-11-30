@@ -86,3 +86,10 @@ test('voice accepts the time before the day and asks for a future time after it 
     {title:'Сходить в гараж',dueAt:'2026-11-30T17:00:00.000Z'});
   assert.equal(parseVoiceTask('Напомни в 8:00 завтра сходить в гараж.',zone,now).dueAt,'2026-12-01T05:00:00.000Z');
 });
+
+test('voice recognizes split segodnya inside the schedule',()=>{
+  const now=new Date('2026-11-30T13:56:00Z');
+  for(const phrase of ['Ходить в гараж в 19.00 сего дня.','Ходить в гараж сего дня в 19:00.']){
+    assert.deepEqual(parseVoiceTask(phrase,'Europe/Moscow',now),{title:'Ходить в гараж',dueAt:'2026-11-30T16:00:00.000Z'});
+  }
+});
