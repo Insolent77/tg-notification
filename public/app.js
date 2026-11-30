@@ -154,8 +154,18 @@ const editRepeat=repeatControl($('edit-repeat'));
 const editDialog=$('edit-dialog');
 const editWhen=dateTimePicker($('edit-when'));
 let editing;
+function syncRenameViewport(){
+  const viewport=window.visualViewport;
+  if(!viewport || !editDialog.classList.contains('rename-dialog'))return;
+  editDialog.style.setProperty('--rename-top',viewport.offsetTop+'px');
+  editDialog.style.setProperty('--rename-height',viewport.height+'px');
+}
+window.visualViewport?.addEventListener('resize',syncRenameViewport);
+window.visualViewport?.addEventListener('scroll',syncRenameViewport);
 function openEdit(task,field){
   const rename=field==='title';
+  editDialog.classList.toggle('rename-dialog',rename);
+  if(rename)syncRenameViewport();
   editing={task,rename};
   $('edit-heading').textContent=rename?'Изменить название':'Дата и время';
   $('edit-name').hidden=!rename;
@@ -176,7 +186,7 @@ function openEdit(task,field){
   }
   showError('','edit-error');
   editDialog.showModal();
-  if(rename){$('edit-title').focus();$('edit-title').select();}
+  if(rename){$('edit-title').focus({preventScroll:true});$('edit-title').select();}
 }
 $('edit-close').onclick=()=>editDialog.close();
 $('edit-form').onsubmit=async event=>{
