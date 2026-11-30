@@ -140,6 +140,16 @@ export function createBot(config, store, options) {
   const postButtons = id => new InlineKeyboard()
     .text('10 мин','move:'+id+':10').text('30 мин','move:'+id+':30').text('1 час','move:'+id+':60').row()
     .text('Завтра в 09:00','move:'+id+':tomorrow').row().text('📅 Своя дата и время','move:'+id+':custom').row().text('Оставить без напоминания','unschedule:'+id);
+  function savedMessage(task){
+    const title=task.title.replace(/\s+/gu,' ').trim();
+    let schedule='🔕 Без напоминания';
+    if(task.due_at){
+      const due=new Date(task.due_at);
+      const [year,month,day]=localDate(due,config.timeZone).split('-');
+      schedule='🗓 '+day+'.'+month+'.'+year.slice(-2)+' '+localTime(due,config.timeZone);
+    }
+    return '✅ Записано: «'+title+'»\n'+schedule;
+  }
   const whenLabel = task => task.due_at?localDate(new Date(task.due_at),config.timeZone)+' '+localTime(new Date(task.due_at),config.timeZone):'без напоминания';
   const showTasks = async ctx => {
     const tasks = rankTasks(store.list());
@@ -175,7 +185,7 @@ export function createBot(config, store, options) {
           try { task = store.createFromMessage(ctx.chat.id,ctx.message.message_id,input); }
           catch (error) { return ctx.reply(error.message); }
           if (!task) return ctx.reply('Эта задача уже была удалена.');
-          return ctx.reply('Записано: «'+task.title+'», '+whenLabel(task)+' ('+config.timeZone+').');
+          return ctx.reply(savedMessage(task));
         }
         if (guest || ctx.message.voice) {
           if (!message.startsWith('/') && config.openaiApiKey) {
@@ -334,7 +344,7 @@ export function createBot(config, store, options) {
   async function finish(ctx,state) {
     try {
       const t=store.create({title:state.title,category:state.category||'Личное',dueAt:state.dueAt||null,priority:state.priority||'medium',recurrence:state.recurrence});
-      await updatePrompt(ctx,'✅ Задача создана: <b>'+safeText(t.title)+'</b>\nКатегория: '+safeText(t.category)+(t.due_at?'\nНапомню: '+localDate(new Date(t.due_at),config.timeZone)+' '+localTime(new Date(t.due_at),config.timeZone):'\nБез напоминания')+'\nПриоритет: '+priorityLabel(t.priority),{parse_mode:'HTML'});
+      await updatePrompt(ctx,savedMessage(t));
       flows.delete(ctx.from.id);
     } catch(e) { await updatePrompt(ctx,'Не удалось создать задачу: '+e.message); }
   }
