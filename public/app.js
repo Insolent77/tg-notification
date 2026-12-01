@@ -280,8 +280,18 @@ function render() {
     item.append(clock,content,check);
     if(!done){
       const controls=make('div','task-actions');
-      const begin=make('button','action-button','▶ Начинаю');
-      begin.onclick=()=>doAction(task.id,'start');
+      const working=['started','progress','finish'].includes(task.followup);
+      if(working){
+        meta.append(make('span','','В работе'));
+      }else{
+        const begin=make('button','action-button','▶ Взять в работу');
+        begin.onclick=async()=>{
+          begin.disabled=true;
+          try{await doAction(task.id,'start');}
+          finally{begin.disabled=false;}
+        };
+        content.append(begin);
+      }
       const progress=make('button','action-button','↗ Прогресс');
       progress.onclick=async()=>{
         progress.disabled=true;
@@ -308,8 +318,8 @@ function render() {
           showError(e.message);
         }finally{picker.disabled=false;}
       };
-      controls.append(begin,progress);
-      if(['started','progress','finish'].includes(task.followup)){
+      controls.append(progress);
+      if(working){
         const finish=make('button','action-button','План завершения');
         finish.onclick=()=>openMove(task.id,true);
         controls.append(finish);
