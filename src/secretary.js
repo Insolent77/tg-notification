@@ -13,12 +13,19 @@ export function rankTasks(tasks,now=new Date()){
   return active.sort((a,b)=>score(b)-score(a)||(Date.parse(a.due_at||'9999')-Date.parse(b.due_at||'9999')));
 }
 export function priorityLabel(priority){return names[priority]||names.medium;}
+export function undatedSuggestions(tasks){
+  return tasks.filter(t=>t.status==='active' && !t.due_at && !['started','progress','finish'].includes(t.followup))
+    .sort((a,b)=>a.id-b.id).slice(0,3);
+}
 export function morningBrief(tasks,timeZone,now=new Date()){
   const day=localDate(now,timeZone);
   const ranked=rankTasks(tasks.filter(t=>t.due_at && localDate(new Date(t.due_at),timeZone)<=day),now);
+  const suggestions=undatedSuggestions(tasks);
+  const optional=suggestions.length?'\n\nМожно взять в работу из задач без даты:\n'+suggestions.map(t=>'• '+t.title).join('\n'):'';
+  if(!ranked.length && suggestions.length)return 'Доброе утро! На сегодня задач с датой нет.'+optional;
   if(!ranked.length)return 'Доброе утро! На сегодня задач с напоминаниями нет. Если планы поменяются, просто добавь задачу.';
   const top=ranked.slice(0,3);
-  return 'Доброе утро! Сегодня '+ranked.length+' '+(ranked.length===1?'дело':'дел')+' в плане.\n\nЯ бы сосредоточился на этих:\n'+top.map((t,i)=>(i+1)+'. '+t.title+' ('+priorityLabel(t.priority)+')').join('\n')+'\n\nНе обязательно хвататься за всё сразу. Начнём с первого?';
+  return 'Доброе утро! Сегодня '+ranked.length+' '+(ranked.length===1?'дело':'дел')+' в плане.\n\nЯ бы сосредоточился на этих:\n'+top.map((t,i)=>(i+1)+'. '+t.title+' ('+priorityLabel(t.priority)+')').join('\n')+'\n\nНе обязательно хвататься за всё сразу. Начнём с первого?'+optional;
 }
 export function eveningBrief(tasks,timeZone,now=new Date(),events=[],{skipEmpty=false}={}){
   const day=localDate(now,timeZone);

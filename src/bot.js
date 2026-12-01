@@ -4,7 +4,7 @@ import {parseRequest, transcribe, VoiceError} from './intake.js';
 import {assistantReply} from './assistant.js';
 import { Bot, InlineKeyboard, Keyboard } from 'grammy';
 import { localDate, localTime, localToIso, shiftLocalDate } from './dates.js';
-import {rankTasks, morningBrief,eveningBrief,behavioralHint,priorityLabel} from './secretary.js';
+import {rankTasks, undatedSuggestions, morningBrief,eveningBrief,behavioralHint,priorityLabel} from './secretary.js';
 
 const categories = ['Личное','Работа','Дом','Автомобиль'];
 const safeText = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -551,6 +551,9 @@ export function createBot(config, store, options) {
       const day=today();
       const first=rankTasks(tasks.filter(t=>t.due_at&&localDate(new Date(t.due_at),config.timeZone)<=day))[0];
       if(first)keyboard.text('▶️ Начну с главного','start:'+first.id).row();
+      for(const task of undatedSuggestions(tasks)){
+        keyboard.text('▶ '+task.title.slice(0,48),'start:'+task.id).row();
+      }
     }else{
       const outstanding=tasks.some(t=>t.status==='active'&&t.due_at&&localDate(new Date(t.due_at),config.timeZone)<=today());
       if(outstanding)keyboard.text('📅 Перенести оставшееся','evening:open').row();
