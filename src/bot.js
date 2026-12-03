@@ -558,7 +558,8 @@ export function createBot(config, store, options) {
       const outstanding=tasks.some(t=>t.status==='active'&&t.due_at&&localDate(new Date(t.due_at),config.timeZone)<=today());
       if(outstanding)keyboard.text('📅 Перенести оставшееся','evening:open').row();
     }
-    keyboard.text('📋 Мои задачи','list:open');
+    if(config.publicUrl)keyboard.webApp(listLabel,config.publicUrl);
+    else keyboard.text(listLabel,'list:open');
     await bot.api.sendMessage(config.owner,text,{reply_markup:keyboard});
   }
   bot.callbackQuery('evening:open',async ctx=>{
